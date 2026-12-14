@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FrameLedger · 镜头审阅</title>
+<style>
+*{box-sizing:border-box}body{background:#101215;color:#f5f3ed;margin:0 auto;padding:24px 4vw;max-width:1460px;font:15px/1.6 "Segoe UI","Microsoft Yahei",sans-serif}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #34383d;padding-bottom:19px}strong{font-size:21px;letter-spacing:-.7px}b{color:#ff9563}small,#meta,footer{font:13px/1.7 Consolas,monospace;color:#acb3bc}main{display:grid;grid-template-columns: minmax(0,1fr) 315px;gap:28px}h1{font-size:30px;letter-spacing:.5px;margin:20px 0 15px}h2{font-size:15px;margin:0 0 13px}aside section{padding:18px;background:#1a1e23;border-radius:12px;margin-bottom:12px}video{display:block;width:100%;aspect-ratio:16/9;background:#08090b;border-radius:12px}button,input{font:inherit;color:inherit;background:#262b31;border:1px solid #373c42;border-radius:7px;padding:8px 12px;cursor:pointer}button:hover,button.active{background:#362a24;border-color:#f49863}button.active{color:#ffb586}aside button,input{display:block;width:100%;text-align:left;margin:6px 0}button small{display:block}input{cursor:text}#marks{position:relative;background:#30353a;height:12px;border-radius:3px;margin:16px 0}#marks button{background:#ff8551;position:absolute;top:0;padding:0;height:100%;border:0;border-radius:2px}#head{position:absolute;height:22px;top:-5px;width:2px;background:white;pointer-events:none}#issues button{color:#ffad7b}#events button{background:transparent;border-color:transparent;border-bottom:1px solid #34383d;border-radius:0}#events button:hover{background:#262b31}#checks{font-size:14px;color:#c3c9ce;overflow-wrap:anywhere}footer{margin-top:24px;border-top:1px solid #34383d;padding-top:14px}#note{color:#bfc3c7}#rank{color:#8edbc3}#revs{max-height:240px;overflow:auto}@media(max-width:850px){main{grid-template-columns:1fr}body{padding:16px}h1{font-size:23px}}
+</style>
+<header><strong><b>▰</b> FrameLedger</strong><small>镜头审阅　/　离线快照</small></header>
+<div class="line"><h1 id="title"></h1><span id="meta"></span></div>
+<main><article><video controls playsinline muted id="player"></video>
+<div id="marks"></div><div class="line"><div><button id="prev">− 1 帧</button> <button id="next">+ 1 帧</button></div><small id="counter"></small></div>
+<p id="note"></p><input id="query" placeholder="查找当前版本的标注，如「落日」" aria-label="搜索标注"><div id="events"></div></article>
+<aside><section><h2>素材版本</h2><div id="revs"></div></section><section><div class="line"><h2>技术质检</h2><span id="rank"></span></div><div id="issues"></div></section><section><h2>视觉检查</h2><div id="checks"></div></section></aside></main>
+<footer>橙色区间可点击定位 · 版本切换保留播放时间 · 静音代理仅供审阅，精确帧以源文件为准</footer>
+<script>
+const rows=__ROWS__;
+const el=id=>document.getElementById(id), v=el('player');
+let row, head, pending=0;
+function btn(id,label,fn,sub){
+ let b=document.createElement('button');b.textContent=label;b.onclick=fn;
+ if(sub){let s=document.createElement('small');s.textContent=sub;b.append(s)}
+ el(id).append(b);return b
+}
+function jump(n){v.pause();v.currentTime=Math.max(0,Math.min(row.info.frames-1,n))/row.info.fps;update()}
+function update(){let n=Math.min(row.info.frames-1,Math.round(v.currentTime*row.info.fps));el('counter').textContent='F '+n+' / '+(row.info.frames-1);head.style.left=100*n/row.info.frames+'%'}
+function events(){
+ el('events').replaceChildren();let q=el('query').value.toLowerCase();
+ for(let e of row.events)if(e.text.toLowerCase().includes(q))btn('events',e.text,()=>jump(e.start),'F '+e.start+' – '+(e.end-1)+'  ·  '+(e.source||'标注'));
+ if(!el('events').children.length)el('events').textContent='没有匹配的标注'
+}
+function select(r){
+ pending=row?v.currentTime:Math.min(2,r.info.frames/r.info.fps/2);row=r;
+ for(let k of ['revs','issues','checks','marks'])el(k).replaceChildren();
+ el('title').textContent=r.shot+'  /  R'+r.id;
+ el('meta').textContent=r.info.width+' × '+r.info.height+'  ·  '+r.info.fps+' fps  ·  '+r.info.frames+' 帧';
+ el('note').textContent=r.note;
+ for(let x of rows){let b=btn('revs',x.shot+'  R'+x.id+' · '+({approved:'已通过',rework:'返修',pending:'待审'})[x.status],()=>select(x),(x.parent?'← R'+x.parent+'  ':'')+x.sha);if(x===r)b.className='active'}
+ el('rank').textContent=r.qc.issues.length+' 项提示';
+ for(let i of r.qc.issues){
+ let name=({black:'黑场',freeze:'疑似冻结'})[i.kind]||i.kind;
+ if(i.start==null){el('issues').append(document.createTextNode(name+' '+i.actual+' / 预期 '+i.expected));continue}
+ btn('issues',name+'　F '+i.start+' – '+(i.end-1),()=>jump(i.start));let b=btn('marks','',()=>jump(i.start));b.title=name;b.style.left=i.start/r.info.frames*100+'%';b.style.width=(i.end-i.start)/r.info.frames*100+'%'
+ }
+ if(!r.qc.issues.length)el('issues').textContent='未检出预设技术异常';
+ head=document.createElement('div');head.id='head';el('marks').append(head);
+ if(r.vision){for(let x of r.vision.results)btn('checks',r.vision.checks[x.index]+' · '+x.verdict,()=>jump(x.frame),x.reason)}
+ else el('checks').textContent=r.qc.unchecked.length?'未运行模型 · '+r.qc.unchecked.join(' / '):'未配置检查项';
+ events();v.onloadedmetadata=()=>jump(Math.round(pending*r.info.fps));v.src=r.url;update()
+}
+el('query').oninput=events;el('prev').onclick=()=>jump(Math.round(v.currentTime*row.info.fps)-1);el('next').onclick=()=>jump(Math.round(v.currentTime*row.info.fps)+1);v.ontimeupdate=update;select(rows[0]);
+</script></html>

@@ -96,6 +96,41 @@ def vision(book, rev):
     answer = request_model(dict(model=model,messages=[dict(role="user",content=content)],
                                 response_format={"type":"json_object"}),"chat/completions")
     result = json.loads(answer["choices"][0]["message"]["content"])
+    return save_report(book,rev,model,ids,result)
+
+
+def packet(book, rev, out):
+    row=book.get(rev)
+    samples=list(frames(book.path(rev),row["info"]["frames"]))
+    sheet=np.zeros((((len(samples)+1)//2)*288,960,3),np.uint8)
+    for k,(i,jpeg) in enumerate(samples):
+        frame=cv2.imdecode(np.frombuffer(base64.b64decode(jpeg.split(",")[1]),np.uint8),1)
+        ratio=min(480/frame.shape[1],258/frame.shape[0])
+        thumb=cv2.resize(frame,None,fx=ratio,fy=ratio)
+        y,x=(k//2)*288,(k%2)*480
+        h,w=thumb.shape[:2]
+        sheet[y:y+h,x:x+w]=thumb
+        cv2.putText(sheet,f"R{rev}  F{i}",(x+10,y+280),0,.55,(255,255,255),1,cv2.LINE_AA)
+    with Path(out).open("xb") as f:
+        f.write(cv2.imencode(".jpg",sheet)[1].tobytes())
+    return dict(rev=rev,sha=row["hash"],frames=[i for i,_ in samples],
+                checks=row["doc"].get("expect",{}).get("checks",[]),image=out)
+
+
+def ingest(book,rev,path):
+    obj=json.loads(Path(path).read_text("utf-8-sig"))
+    row=book.get(rev)
+    if obj.pop("rev")!=rev or obj.pop("sha")!=row["hash"]:
+        raise ValueError("review does not match media")
+    model=obj.pop("model")
+    if not isinstance(model,str) or not model.strip():
+        raise ValueError("missing model")
+    n=row["info"]["frames"]
+    return save_report(book,rev,model,np.linspace(0,n-1,min(n,8),dtype=int).tolist(),obj)
+
+
+def save_report(book,rev,model,ids,result):
+    checks=book.get(rev)["doc"].get("expect",{}).get("checks",[])
     def records(props):
         return dict(type="array",items=dict(type="object",required=list(props),properties=props,additionalProperties=False))
     frame = dict(type="integer",enum=ids)
@@ -107,12 +142,16 @@ def vision(book, rev):
         raise ValueError("incomplete model checks")
     report = dict(rev=rev,model=model,frames=ids,checks=checks,**result)
     with book.db:
-        book.db.execute("CREATE TABLE IF NOT EXISTS vision(rev INTEGER PRIMARY KEY, report TEXT)")
-        book.db.execute("INSERT OR REPLACE INTO vision VALUES(?,?)",(rev,json.dumps(report)))
+        book.db.execute("CREATE TABLE IF NOT EXISTS reports(rev INTEGER, report TEXT)")
+        book.db.execute("INSERT INTO reports VALUES(?,?)",(rev,json.dumps(report)))
     return report
 
 
 def cached(book, rev):
+    if book.db.execute("SELECT 1 FROM sqlite_master WHERE name='reports'").fetchone():
+        r = book.db.execute("SELECT report FROM reports WHERE rev=? ORDER BY rowid DESC LIMIT 1",(rev,)).fetchone()
+        if r:
+            return json.loads(r[0])
     if book.db.execute("SELECT 1 FROM sqlite_master WHERE name='vision'").fetchone():
         r = book.db.execute("SELECT report FROM vision WHERE rev=?",(rev,)).fetchone()
         if r:
@@ -130,10 +169,30 @@ def search(book, query, shot=None, embed=False, limit=5):
     if not events:
         return []
     if embed:
-        data = request_model(dict(model=os.environ["FL_EMBED"],input=[query]+[e["text"] for e in events]),"embeddings")["data"]
-        if sorted(d["index"] for d in data) != list(range(len(events)+1)):
-            raise ValueError("invalid embedding response")
-        m = np.array([d["embedding"] for d in sorted(data,key=lambda d:d["index"])],float)
+        model = os.environ["FL_EMBED"]
+        namespace = json.dumps([os.getenv("FL_API"),model])
+        texts=[query]+[e["text"] for e in events]
+        book.db.execute("CREATE TABLE IF NOT EXISTS vectors(ns TEXT, t TEXT, v TEXT, PRIMARY KEY(ns,t))")
+        vectors={}
+        for t in dict.fromkeys(texts):
+            hit=book.db.execute("SELECT v FROM vectors WHERE ns=? AND t=?",(namespace,t)).fetchone()
+            if hit:
+                vectors[t]=json.loads(hit[0])
+        missing=list(dict.fromkeys(t for t in texts if t not in vectors))
+        for pos in range(0,len(missing),64):
+            batch=missing[pos:pos+64]
+            data=request_model(dict(model=model,input=batch),"embeddings")["data"]
+            if sorted(d["index"] for d in data) != list(range(len(batch))):
+                raise ValueError("invalid embedding response")
+            with book.db:
+                for d in data:
+                    t=batch[d["index"]]
+                    vec=np.asarray(d["embedding"],float)
+                    if vec.ndim!=1 or not np.isfinite(vec).all() or not np.linalg.norm(vec):
+                        raise ValueError("invalid embedding")
+                    vectors[t]=vec.tolist()
+                    book.db.execute("INSERT OR REPLACE INTO vectors VALUES(?,?,?)",(namespace,t,json.dumps(vectors[t])))
+        m = np.array([vectors[t] for t in texts],float)
         m /= np.maximum(np.linalg.norm(m,axis=1,keepdims=True),1e-10)
         scores = m[1:] @ m[0]
     else:

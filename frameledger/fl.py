@@ -3,7 +3,7 @@ import json
 import sys
 import jsonschema
 from ledger import Ledger
-from analysis import inspect_video, search, vision, cut, cached
+from analysis import inspect_video, search, vision, cut, cached, packet, ingest
 
 
 def main():
@@ -12,6 +12,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd",required=True)
     for name,args in dict(add="manifest",history="",get="rev",restore="rev folder",
                           decide="rev status",qc="rev",vision="rev",find="query",
+                          packet="rev output",ingest="rev report",
                           cut="rev start end output",preview="output",demo="").items():
         p = sub.add_parser(name)
         for arg in args.split():
@@ -43,6 +44,8 @@ def main():
                     result["unchecked"]=[report["checks"][x["index"]] for x in report["results"] if x["verdict"]=="unknown"]
                 return result
             case "vision": return vision(b,a.rev)
+            case "packet": return packet(b,a.rev,a.output)
+            case "ingest": return ingest(b,a.rev,a.report)
             case "find": return search(b,a.query,a.shot,a.embed)
             case "cut": return cut(b,a.rev,a.start,a.end,a.output)
             case "preview":

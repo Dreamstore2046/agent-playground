@@ -17,6 +17,7 @@ class TestAnalysis(test_ledger.Fixture):
         self.assertEqual(12,hit["start"])
         a.cut(self.l,rev,12,36,self.p/"cut.mp4")
         self.assertEqual(24,probe(self.p/"cut.mp4")["frames"])
+        self.assertAlmostEqual(24,probe(self.p/"cut.mp4")["fps"],places=3)
 
     @patch.dict(os.environ,FL_VISION="mock",FL_EMBED="mock")
     @patch("analysis.request_model")

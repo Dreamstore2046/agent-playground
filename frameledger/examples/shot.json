@@ -1,0 +1,33 @@
+{
+  "schema": "fl/1",
+  "shot": "DUSK_012",
+  "media": "v2.mp4",
+  "expect": {
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "checks": [
+      "列车是否保持橙色"
+    ]
+  },
+  "events": [
+    {
+      "start": 0,
+      "end": 48,
+      "text": "列车从画面左侧驶入",
+      "source": "human"
+    },
+    {
+      "start": 48,
+      "end": 88,
+      "text": "列车经过落日下方",
+      "source": "human"
+    },
+    {
+      "start": 88,
+      "end": 120,
+      "text": "车头驶出右侧画框",
+      "source": "human"
+    }
+  ]
+}

@@ -214,5 +214,6 @@ def cut(book, rev, start, end, out):
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-n","-i",str(book.path(rev)),
         "-vf",f"trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS",
         "-af",f"atrim=start={start/info['fps']}:end={end/info['fps']},asetpts=PTS-STARTPTS",
+        "-r",str(info["fps"]),"-fps_mode","cfr",
         "-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac",str(out)],check=True)
     return dict(output=str(out),frames=end-start)

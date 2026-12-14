@@ -7,7 +7,7 @@ import numpy as np
 from ledger import Ledger,digest
 
 
-class TestLedger(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -26,6 +26,7 @@ class TestLedger(unittest.TestCase):
         self.f.write_text(json.dumps(self.doc),"utf8")
         return self.l.add(self.f,parent)
 
+class TestLedger(Fixture):
     def test_branch_restore(self):
         a = self.add()
         self.l.decide(a,"approved")

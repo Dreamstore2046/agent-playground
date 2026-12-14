@@ -1,0 +1,10 @@
+.deps/
+.venv/
+__pycache__/
+work/
+*.db*
+*.mp4
+*.mov
+.env
+*.zip
+*.bundle
